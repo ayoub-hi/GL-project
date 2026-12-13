@@ -1,0 +1,4 @@
+specialty,reason,duration_minutes,priority
+General medicine,Check-up,10,false
+General medicine,Consultation,20,false
+General medicine,Emergency,15,true
