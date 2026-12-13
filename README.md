@@ -15,6 +15,7 @@ FastAPI, SQLAlchemy, Alembic, PostgreSQL (Neon), React (Vite), Tailwind CSS.
 Hosting: Vercel (frontend) and Render (backend).
 
 ## Design
+- [UML diagrams](docs/UML.md)
 - Public Kanban board link: [https://github.com/users/ayoub-hi/projects/1/views/1](https://github.com/users/ayoub-hi/projects/1/views/1)
 
 ## Installation
