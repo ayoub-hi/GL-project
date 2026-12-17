@@ -1,4 +1,4 @@
-# UML design: DZ-MedQueue (first draft)
+# UML design: DZ-MedQueue
 
 ## Design choices for the team to confirm
 - The brief does not set an emergency duration: 15 min is assumed.
@@ -61,6 +61,7 @@ classDiagram
     }
     class Ticket {
         +int id
+        +str patient_name
         +int number
         +TicketStatus status
         +datetime estimated_time
@@ -86,7 +87,7 @@ classDiagram
         +int id
         +str name
     }
-    User "1" --> "0..*" Ticket : owns
+    User "0..1" --> "0..*" Ticket : owns
     User "1" --> "0..*" ConsultationDay : doctor
     ConsultationDay "1" *-- "0..*" Ticket : contains
     VisitReason "1" --> "0..*" Ticket : describes
@@ -100,31 +101,29 @@ classDiagram
 sequenceDiagram
     actor U as Patient or secretary
     participant F as React frontend
-    participant A as FastAPI API
-    participant S as TicketService
+    participant A as FastAPI route
+    participant S as tickets service
     participant B as PostgreSQL
     U->>F: Chooses day and visit reason
     F->>A: POST /days/{id}/tickets (JWT)
-    alt invalid JWT or forbidden role
-        A-->>F: 401 / 403
-    else authorized
+    alt missing or invalid JWT
+        A-->>F: 401
+    else authenticated
         A->>S: create_ticket()
-        S->>B: BEGIN, SELECT day FOR UPDATE
-        alt day missing or closed
-            S->>B: ROLLBACK
-            A-->>F: 404 / 409
-        else patient already has an active ticket
-            S->>B: ROLLBACK
-            A-->>F: 409
+        S->>B: SELECT day FOR UPDATE, SELECT reason
+        alt day or reason missing
+            S-->>F: 404
+        else patient declares an emergency, or doctor of another day
+            S-->>F: 403
+        else day closed, or patient already has an active ticket
+            S-->>F: 409
         else creation allowed
-            S->>B: INSERT ticket (next number)
-            opt priority reason
-                S->>S: move to head of queue
-            end
-            S->>B: UPDATE estimated times
-            S->>B: COMMIT
+            S->>S: next number
+            S->>B: INSERT ticket
+            S->>S: estimate_times() puts priority tickets first
+            S->>B: UPDATE estimated times, COMMIT
             S-->>A: ticket
-            A-->>F: 201 (number, estimated time)
+            A-->>F: 201 (number, position, estimated time)
             F-->>U: Shows the ticket and its QR code
         end
     end
@@ -134,7 +133,7 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> EN_ATTENTE : ticket created [day is open]
-    EN_ATTENTE --> APPELE : call [first in queue and no patient called or in consultation]
+    EN_ATTENTE --> APPELE : call [today and first in queue and no patient called or in consultation]
     APPELE --> EN_CONSULTATION : start
     APPELE --> ABSENT : mark absent
     EN_CONSULTATION --> TERMINE : finish
@@ -147,19 +146,17 @@ Any transition not drawn is forbidden (HTTP 409 response).
 ```mermaid
 flowchart TD
     D([Start]) --> C["cursor = max(now, day start)"]
-    C --> Q{"A ticket in consultation?"}
-    Q -- yes --> E["cursor = max(now, consultation start + duration)"]
-    Q -- no --> AP{"A ticket called?"}
-    AP -- yes --> F["cursor = cursor + called ticket duration"]
-    AP -- no --> L
-    E --> L["Sort EN_ATTENTE tickets: priority first, then by number"]
-    F --> L
+    C --> T{"Next called or in-consultation ticket?"}
+    T -- in consultation --> E["cursor = max(cursor, consultation start + duration)"]
+    T -- called --> F["cursor = cursor + duration"]
+    E --> T
+    F --> T
+    T -- none left --> L["Sort EN_ATTENTE tickets: priority first, then by number"]
     L --> B{"Any ticket left?"}
-    B -- yes --> G["estimated_time = cursor"]
+    B -- yes --> G["estimate = cursor"]
     G --> H["cursor = cursor + reason duration"]
     H --> B
-    B -- no --> I["Save in one transaction"]
-    I --> Z([End])
+    B -- no --> Z([Return estimates])
 ```
 
 ## 6. Deployment and components
